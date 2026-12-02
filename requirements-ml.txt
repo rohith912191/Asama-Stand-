@@ -1,0 +1,5 @@
+# Real models that run on YOUR machine with NO API key (weights download once from Hugging Face).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+sentence-transformers>=3.0     # embeddings (BAAI/bge-small-en-v1.5) + BGE cross-encoder reranker
+transformers>=4.40             # prompt-injection classifier (protectai/deberta-v3-base-prompt-injection-v2)

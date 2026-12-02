@@ -1,0 +1,21 @@
+{
+  "agents": 10000,
+  "embedding_provider": "hash",
+  "reranker": "heuristic",
+  "stage_ms": {
+    "embed_ms": 0.13,
+    "stage1_ms": 1.57,
+    "stage2_ms": 3.32,
+    "stage3_ms": 1.24
+  },
+  "end_to_end_median_ms": 7.6,
+  "end_to_end_max_ms": 11.8,
+  "funnel": {
+    "all_agents": 10000,
+    "eligible": 9999,
+    "candidates": 50,
+    "notified": 0,
+    "threshold": 0.75
+  },
+  "measured_at": "2026-12-01T13:35:54+00:00"
+}

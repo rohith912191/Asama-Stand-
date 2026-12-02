@@ -1,0 +1,61 @@
+# docker compose up --build                       (rules-based fallbacks, runs anywhere)
+# WITH_ML=1 docker compose up --build             (real local models, NO API key: BGE embeddings + reranker + injection classifier)
+# docker compose up --scale worker=3              (3 competing consumers on the Redis consumer group)
+# docker compose --profile local-llm up           (adds Ollama: keyless LLM agents / Llama Guard)
+x-env: &env
+  ASAMA_DATABASE_URL: postgresql://postgres:asama@postgres:5432/asama
+  ASAMA_REDIS_URL: redis://redis:6379/0
+  ASAMA_AGENT_HOST_URL: http://agent-host:9000
+  ASAMA_WEBHOOK_ALLOWED_HOSTS: agent-host        # DEV ONLY: lets the demo agent host resolve to a private IP
+  ASAMA_ALLOW_HTTP_WEBHOOKS: "1"                 # DEV ONLY
+  ASAMA_DEMO: "1"                                # set 0 in production
+  # optional hosted models: put keys in .env  (OPENAI_API_KEY, COHERE_API_KEY, ANTHROPIC_API_KEY)
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  COHERE_API_KEY: ${COHERE_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ASAMA_EMBEDDING_PROVIDER: ${ASAMA_EMBEDDING_PROVIDER:-auto}
+  ASAMA_RERANK_PROVIDER: ${ASAMA_RERANK_PROVIDER:-auto}
+  ASAMA_SAFETY_MODELS: ${ASAMA_SAFETY_MODELS:-auto}
+  ASAMA_LLM_PROVIDER: ${ASAMA_LLM_PROVIDER:-auto}
+  ASAMA_LLM_MODEL: ${ASAMA_LLM_MODEL:-}
+  ASAMA_OLLAMA_URL: http://ollama:11434
+  ASAMA_LLAMAGUARD_URL: ${ASAMA_LLAMAGUARD_URL:-}
+  ASAMA_THRESHOLD: ${ASAMA_THRESHOLD:-0.75}
+
+x-build: &build
+  context: .
+  args: { WITH_ML: "${WITH_ML:-0}" }
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment: { POSTGRES_PASSWORD: asama, POSTGRES_DB: asama }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d asama"], interval: 3s, retries: 20 }
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]       # durable streams
+    volumes: ["redisdata:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, retries: 20 }
+  api:
+    build: *build
+    environment: *env
+    ports: ["8000:8000"]
+    volumes: ["models:/models"]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+  worker:
+    build: *build
+    command: ["python", "-m", "app.worker", "--concurrency", "4"]
+    environment: *env
+    volumes: ["models:/models"]
+    depends_on: { api: { condition: service_started } }
+  agent-host:
+    build: *build
+    command: ["uvicorn", "agents.host:app", "--host", "0.0.0.0", "--port", "9000"]
+    environment: { <<: *env, PLATFORM_URL: "http://api:8000" }
+    depends_on: { api: { condition: service_started } }
+  ollama:
+    image: ollama/ollama
+    profiles: ["local-llm"]
+    volumes: ["ollama:/root/.ollama"]
+volumes: { pgdata: {}, redisdata: {}, models: {}, ollama: {} }
